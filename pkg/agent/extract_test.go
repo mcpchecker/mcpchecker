@@ -1,6 +1,7 @@
 package agent_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/coder/acp-go-sdk"
@@ -33,8 +34,8 @@ func TestExtractToolCalls(t *testing.T) {
 						Title:      "Read File",
 						Kind:       "read",
 						Status:     "completed",
-						RawInput:   map[string]any{"path": "/tmp/test"},
-						RawOutput:  map[string]any{"content": "hello"},
+						RawInput:   json.RawMessage(`{"path":"/tmp/test"}`),
+						RawOutput:  json.RawMessage(`{"content":"hello"}`),
 					},
 				},
 			},
@@ -49,14 +50,14 @@ func TestExtractToolCalls(t *testing.T) {
 						Title:      "Read File",
 						Kind:       "read",
 						Status:     "running",
-						RawInput:   map[string]any{"path": "/tmp/test"},
+						RawInput:   json.RawMessage(`{"path":"/tmp/test"}`),
 					},
 				},
 				{
 					ToolCallUpdate: &acp.SessionToolCallUpdate{
 						ToolCallId: "tc-1",
-						Title:      &title,
-						RawOutput:  map[string]any{"content": "hello"},
+						Title:      acp.PatchSet(title),
+						RawOutput:  acp.PatchSet(json.RawMessage(`{"content":"hello"}`)),
 					},
 				},
 			},
@@ -84,8 +85,8 @@ func TestExtractToolCalls(t *testing.T) {
 				{
 					ToolCallUpdate: &acp.SessionToolCallUpdate{
 						ToolCallId: "tc-1",
-						Title:      &title,
-						RawOutput:  "result data",
+						Title:      acp.PatchSet(title),
+						RawOutput:  acp.PatchSet(json.RawMessage(`"result data"`)),
 					},
 				},
 			},
@@ -115,8 +116,8 @@ func TestExtractToolCalls_FieldMapping(t *testing.T) {
 				Title:      "Read File",
 				Kind:       "read",
 				Status:     "completed",
-				RawInput:   map[string]any{"path": "/tmp/test"},
-				RawOutput:  map[string]any{"content": "hello"},
+				RawInput:   json.RawMessage(`{"path":"/tmp/test"}`),
+				RawOutput:  json.RawMessage(`{"content":"hello"}`),
 			},
 		},
 	}
@@ -139,14 +140,14 @@ func TestExtractToolCalls_MergedFieldMapping(t *testing.T) {
 			ToolCall: &acp.SessionUpdateToolCall{
 				ToolCallId: "tc-1",
 				Title:      "Read File",
-				RawInput:   map[string]any{"path": "/tmp/test"},
+				RawInput:   json.RawMessage(`{"path":"/tmp/test"}`),
 			},
 		},
 		{
 			ToolCallUpdate: &acp.SessionToolCallUpdate{
 				ToolCallId: "tc-1",
-				Title:      &title,
-				RawOutput:  map[string]any{"content": "hello"},
+				Title:      acp.PatchSet(title),
+				RawOutput:  acp.PatchSet(json.RawMessage(`{"content":"hello"}`)),
 			},
 		},
 	}
@@ -294,14 +295,14 @@ func TestExtractOutputSteps(t *testing.T) {
 					ToolCall: &acp.SessionUpdateToolCall{
 						ToolCallId: "tc-1",
 						Title:      "Read File",
-						RawInput:   map[string]any{"path": "/tmp/test"},
+						RawInput:   json.RawMessage(`{"path":"/tmp/test"}`),
 					},
 				},
 				{
 					ToolCallUpdate: &acp.SessionToolCallUpdate{
 						ToolCallId: "tc-1",
-						Title:      &title,
-						RawOutput:  map[string]any{"content": "hello"},
+						Title:      acp.PatchSet(title),
+						RawOutput:  acp.PatchSet(json.RawMessage(`{"content":"hello"}`)),
 					},
 				},
 			},
@@ -330,8 +331,8 @@ func TestExtractOutputSteps(t *testing.T) {
 				{
 					ToolCallUpdate: &acp.SessionToolCallUpdate{
 						ToolCallId: "tc-1",
-						Title:      &title,
-						RawOutput:  "result data",
+						Title:      acp.PatchSet(title),
+						RawOutput:  acp.PatchSet(json.RawMessage(`"result data"`)),
 					},
 				},
 			},
