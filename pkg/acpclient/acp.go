@@ -13,6 +13,14 @@ import (
 // this file is responsible for implementing the acp.Client interface on our client type
 var _ acp.Client = &client{}
 
+func (c *client) CreateElicitation(_ context.Context, _ acp.CreateElicitationRequest) (acp.CreateElicitationResponse, error) {
+	return acp.CreateElicitationResponse{}, acp.NewMethodNotFound(acp.ClientMethodElicitationCreate)
+}
+
+func (c *client) CompleteElicitation(_ context.Context, _ acp.CompleteElicitationNotification) error {
+	return nil
+}
+
 // Request for user permission to execute a tool call.
 //
 // Sent when the agent needs authorization before performing a sensitive operation.
@@ -146,15 +154,13 @@ func (c *client) ReadTextFile(ctx context.Context, params acp.ReadTextFileReques
 	// Apply optional line/limit (1-based line index)
 	if params.Line != nil || params.Limit != nil {
 		lines := strings.Split(content, "\n")
-		start := 0
+		start := int64(0)
+		end := int64(len(lines))
 		if params.Line != nil && *params.Line > 0 {
-			start = min(max(*params.Line-1, 0), len(lines))
+			start = min(*params.Line-1, end)
 		}
-		end := len(lines)
 		if params.Limit != nil && *params.Limit > 0 {
-			if start+*params.Limit < end {
-				end = start + *params.Limit
-			}
+			end = start + min(*params.Limit, end-start)
 		}
 		content = strings.Join(lines[start:end], "\n")
 	}

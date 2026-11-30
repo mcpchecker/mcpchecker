@@ -1,6 +1,7 @@
 package acpclient
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/coder/acp-go-sdk"
@@ -41,13 +42,13 @@ func int64Ptr(v int64) *int64 { return &v }
 
 func TestExtractUsageFromMeta(t *testing.T) {
 	tt := map[string]struct {
-		updates            []acp.SessionUpdate
-		expectNil          bool
-		expectedInput      int64
-		expectedOutput     int64
-		expectedTotal      int64
-		expectedThought    *int64
-		expectedCachedRead *int64
+		updates             []acp.SessionUpdate
+		expectNil           bool
+		expectedInput       int64
+		expectedOutput      int64
+		expectedTotal       int64
+		expectedThought     *int64
+		expectedCachedRead  *int64
 		expectedCachedWrite *int64
 	}{
 		"nil updates": {
@@ -74,7 +75,7 @@ func TestExtractUsageFromMeta(t *testing.T) {
 				{
 					AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
 						Content: acp.TextBlock("hello"),
-						Meta:    map[string]any{"other": "data"},
+						Meta:    acp.Meta{"other": json.RawMessage(`"data"`)},
 					},
 				},
 			},
@@ -85,12 +86,8 @@ func TestExtractUsageFromMeta(t *testing.T) {
 				{
 					AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
 						Content: acp.TextBlock("hello"),
-						Meta: map[string]any{
-							"usage": map[string]any{
-								"input_tokens":  float64(0),
-								"output_tokens": float64(0),
-								"total_tokens":  float64(0),
-							},
+						Meta: acp.Meta{
+							"usage": json.RawMessage(`{"input_tokens":0,"output_tokens":0,"total_tokens":0}`),
 						},
 					},
 				},
@@ -102,12 +99,8 @@ func TestExtractUsageFromMeta(t *testing.T) {
 				{
 					AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
 						Content: acp.TextBlock("hello"),
-						Meta: map[string]any{
-							"usage": map[string]any{
-								"input_tokens":  float64(100),
-								"output_tokens": float64(50),
-								"total_tokens":  float64(150),
-							},
+						Meta: acp.Meta{
+							"usage": json.RawMessage(`{"input_tokens":100,"output_tokens":50,"total_tokens":150}`),
 						},
 					},
 				},
@@ -121,12 +114,8 @@ func TestExtractUsageFromMeta(t *testing.T) {
 				{
 					AgentThoughtChunk: &acp.SessionUpdateAgentThoughtChunk{
 						Content: acp.TextBlock("thinking"),
-						Meta: map[string]any{
-							"usage": map[string]any{
-								"input_tokens":  float64(200),
-								"output_tokens": float64(100),
-								"total_tokens":  float64(300),
-							},
+						Meta: acp.Meta{
+							"usage": json.RawMessage(`{"input_tokens":200,"output_tokens":100,"total_tokens":300}`),
 						},
 					},
 				},
@@ -141,12 +130,8 @@ func TestExtractUsageFromMeta(t *testing.T) {
 					ToolCall: &acp.SessionUpdateToolCall{
 						ToolCallId: "tc-1",
 						Title:      "Read File",
-						Meta: map[string]any{
-							"usage": map[string]any{
-								"input_tokens":  float64(50),
-								"output_tokens": float64(25),
-								"total_tokens":  float64(75),
-							},
+						Meta: acp.Meta{
+							"usage": json.RawMessage(`{"input_tokens":50,"output_tokens":25,"total_tokens":75}`),
 						},
 					},
 				},
@@ -160,24 +145,16 @@ func TestExtractUsageFromMeta(t *testing.T) {
 				{
 					AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
 						Content: acp.TextBlock("chunk1"),
-						Meta: map[string]any{
-							"usage": map[string]any{
-								"input_tokens":  float64(10),
-								"output_tokens": float64(5),
-								"total_tokens":  float64(15),
-							},
+						Meta: acp.Meta{
+							"usage": json.RawMessage(`{"input_tokens":10,"output_tokens":5,"total_tokens":15}`),
 						},
 					},
 				},
 				{
 					AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
 						Content: acp.TextBlock("chunk2"),
-						Meta: map[string]any{
-							"usage": map[string]any{
-								"input_tokens":  float64(100),
-								"output_tokens": float64(50),
-								"total_tokens":  float64(150),
-							},
+						Meta: acp.Meta{
+							"usage": json.RawMessage(`{"input_tokens":100,"output_tokens":50,"total_tokens":150}`),
 						},
 					},
 				},
@@ -191,15 +168,8 @@ func TestExtractUsageFromMeta(t *testing.T) {
 				{
 					AgentMessageChunk: &acp.SessionUpdateAgentMessageChunk{
 						Content: acp.TextBlock("hello"),
-						Meta: map[string]any{
-							"usage": map[string]any{
-								"input_tokens":        float64(100),
-								"output_tokens":       float64(50),
-								"total_tokens":        float64(150),
-								"thought_tokens":      float64(30),
-								"cached_read_tokens":  float64(20),
-								"cached_write_tokens": float64(10),
-							},
+						Meta: acp.Meta{
+							"usage": json.RawMessage(`{"input_tokens":100,"output_tokens":50,"total_tokens":150,"thought_tokens":30,"cached_read_tokens":20,"cached_write_tokens":10}`),
 						},
 					},
 				},
@@ -247,17 +217,21 @@ func TestExtractUsageFromPromptResponse(t *testing.T) {
 		},
 		"with usage": {
 			resp: acp.PromptResponse{
-				Meta: map[string]any{
-					"usage": map[string]any{
-						"input_tokens":  float64(500),
-						"output_tokens": float64(200),
-						"total_tokens":  float64(700),
-					},
+				Meta: acp.Meta{
+					"usage": json.RawMessage(`{"input_tokens":500,"output_tokens":200,"total_tokens":700}`),
 				},
 			},
 			expectedInput:  500,
 			expectedOutput: 200,
 			expectedTotal:  700,
+		},
+		"usage values preserve integer precision and accept strings": {
+			resp: acp.PromptResponse{Meta: acp.Meta{
+				"usage": json.RawMessage(`{"input_tokens":9007199254740993,"output_tokens":"1","total_tokens":9007199254740994}`),
+			}},
+			expectedInput:  9007199254740993,
+			expectedOutput: 1,
+			expectedTotal:  9007199254740994,
 		},
 	}
 

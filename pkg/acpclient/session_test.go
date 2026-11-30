@@ -2,6 +2,7 @@ package acpclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -54,7 +55,7 @@ func TestSession_IsAllowedToolCall(t *testing.T) {
 			allowedTools: []*mcp.Tool{{Name: "read_file", Title: "Read File"}},
 			call: acp.ToolCallUpdate{
 				ToolCallId: "call-1",
-				Title:      ptr("Read File"),
+				Title:      acp.PatchSet("Read File"),
 			},
 			expected: true,
 		},
@@ -62,7 +63,7 @@ func TestSession_IsAllowedToolCall(t *testing.T) {
 			allowedTools: []*mcp.Tool{{Name: "read_file", Title: "Read File"}},
 			call: acp.ToolCallUpdate{
 				ToolCallId: "call-1",
-				Title:      ptr("Delete File"),
+				Title:      acp.PatchSet("Delete File"),
 			},
 			expected: false,
 		},
@@ -70,7 +71,7 @@ func TestSession_IsAllowedToolCall(t *testing.T) {
 			allowedTools: []*mcp.Tool{},
 			call: acp.ToolCallUpdate{
 				ToolCallId: "call-1",
-				Title:      ptr("Read File"),
+				Title:      acp.PatchSet("Read File"),
 			},
 			expected: false,
 		},
@@ -78,7 +79,6 @@ func TestSession_IsAllowedToolCall(t *testing.T) {
 			allowedTools: []*mcp.Tool{{Name: "read_file", Title: "Read File"}},
 			call: acp.ToolCallUpdate{
 				ToolCallId: "call-1",
-				Title:      nil,
 			},
 			expected: false,
 		},
@@ -101,7 +101,7 @@ func TestSession_IsAllowedToolCall(t *testing.T) {
 }
 
 func TestSession_IsAllowedToolCall_WithPriorUpdate(t *testing.T) {
-	// Test that IsAllowedToolCall uses title from prior update when call.Title is nil
+	// Test that IsAllowedToolCall uses title from prior update when call.Title is unset
 	mgr := &mockServerManager{
 		servers: []mcpproxy.Server{
 			&mockServer{name: "test-server", allowedTools: []*mcp.Tool{{Name: "read_file", Title: "Read File"}}},
@@ -112,13 +112,12 @@ func TestSession_IsAllowedToolCall_WithPriorUpdate(t *testing.T) {
 	// First, store a tool call with a title
 	s.toolCallStatuses["call-1"] = &acp.SessionToolCallUpdate{
 		ToolCallId: "call-1",
-		Title:      ptr("Read File"),
+		Title:      acp.PatchSet("Read File"),
 	}
 
 	// Now check with a call that has no title - should use stored title
 	call := acp.ToolCallUpdate{
 		ToolCallId: "call-1",
-		Title:      nil,
 	}
 
 	result, err := s.isAllowedToolCall(context.Background(), call)
@@ -136,7 +135,7 @@ func TestSession_IsAllowedToolCall_PropagatesToolDiscoveryError(t *testing.T) {
 
 	allowed, err := s.isAllowedToolCall(context.Background(), acp.ToolCallUpdate{
 		ToolCallId: "call-1",
-		Title:      ptr("Read File"),
+		Title:      acp.PatchSet("Read File"),
 	})
 	assert.False(t, allowed)
 	assert.ErrorContains(t, err, "broken-server")
@@ -152,40 +151,56 @@ func TestSession_ToolCallStatusUpdateLocked(t *testing.T) {
 			initial: nil,
 			update: &acp.SessionToolCallUpdate{
 				ToolCallId: "call-1",
-				Title:      ptr("Read File"),
+				Title:      acp.PatchSet("Read File"),
 			},
 			validate: func(t *testing.T, result *acp.SessionToolCallUpdate) {
 				assert.Equal(t, acp.ToolCallId("call-1"), result.ToolCallId)
-				assert.Equal(t, "Read File", *result.Title)
+				assert.Equal(t, "Read File", *result.Title.Ptr())
 			},
 		},
 		"update merges with existing": {
 			initial: &acp.SessionToolCallUpdate{
 				ToolCallId: "call-1",
-				Title:      ptr("Read File"),
-				RawInput:   "input data",
+				Title:      acp.PatchSet("Read File"),
+				RawInput:   acp.PatchSet(json.RawMessage(`"input data"`)),
 			},
 			update: &acp.SessionToolCallUpdate{
 				ToolCallId: "call-1",
-				RawOutput:  "output data",
+				RawOutput:  acp.PatchSet(json.RawMessage(`"output data"`)),
 			},
 			validate: func(t *testing.T, result *acp.SessionToolCallUpdate) {
-				assert.Equal(t, "Read File", *result.Title)
-				assert.Equal(t, "input data", result.RawInput)
-				assert.Equal(t, "output data", result.RawOutput)
+				assert.Equal(t, "Read File", *result.Title.Ptr())
+				assert.Equal(t, json.RawMessage(`"input data"`), *result.RawInput.Ptr())
+				assert.Equal(t, json.RawMessage(`"output data"`), *result.RawOutput.Ptr())
 			},
 		},
 		"update overwrites existing fields": {
 			initial: &acp.SessionToolCallUpdate{
 				ToolCallId: "call-1",
-				Title:      ptr("Read File"),
+				Title:      acp.PatchSet("Read File"),
 			},
 			update: &acp.SessionToolCallUpdate{
 				ToolCallId: "call-1",
-				Title:      ptr("Write File"),
+				Title:      acp.PatchSet("Write File"),
 			},
 			validate: func(t *testing.T, result *acp.SessionToolCallUpdate) {
-				assert.Equal(t, "Write File", *result.Title)
+				assert.Equal(t, "Write File", *result.Title.Ptr())
+			},
+		},
+		"null update leaves tool call fields unchanged": {
+			initial: &acp.SessionToolCallUpdate{
+				ToolCallId: "call-1",
+				Title:      acp.PatchSet("Read File"),
+				RawInput:   acp.PatchSet(json.RawMessage(`{"path":"file.txt"}`)),
+			},
+			update: &acp.SessionToolCallUpdate{
+				ToolCallId: "call-1",
+				Title:      acp.PatchNull[string](),
+				RawInput:   acp.PatchNull[json.RawMessage](),
+			},
+			validate: func(t *testing.T, result *acp.SessionToolCallUpdate) {
+				assert.Equal(t, acp.PatchSet("Read File"), result.Title)
+				assert.Equal(t, acp.PatchSet(json.RawMessage(`{"path":"file.txt"}`)), result.RawInput)
 			},
 		},
 	}
@@ -332,7 +347,7 @@ func TestSession_IsAllowedToolCall_FuzzyMatching(t *testing.T) {
 
 			call := acp.ToolCallUpdate{
 				ToolCallId: "call-1",
-				Title:      ptr(tc.callTitle),
+				Title:      acp.PatchSet(tc.callTitle),
 			}
 
 			result, err := s.isAllowedToolCall(context.Background(), call)

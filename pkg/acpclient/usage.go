@@ -1,6 +1,8 @@
 package acpclient
 
 import (
+	"bytes"
+	"encoding/json"
 	"log"
 	"strconv"
 
@@ -50,23 +52,17 @@ func ExtractUsageFromMeta(updates []acp.SessionUpdate) *tokens.Usage {
 	return lastUsage
 }
 
-// parseUsageFromMeta tries to extract usage from a Meta field (any type).
-// The Meta field could be a map with usage data embedded.
-func parseUsageFromMeta(meta any) *tokens.Usage {
-	m, ok := meta.(map[string]any)
+func parseUsageFromMeta(meta acp.Meta) *tokens.Usage {
+	usageData, ok := meta["usage"]
 	if !ok {
 		return nil
 	}
 
-	// Look for usage field in meta
-	usageData, ok := m["usage"]
-	if !ok {
-		return nil
-	}
-
-	usageMap, ok := usageData.(map[string]any)
-	if !ok {
-		log.Printf("Warning: usage field exists but is not a map: %T", usageData)
+	var usageMap map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(usageData))
+	decoder.UseNumber()
+	if err := decoder.Decode(&usageMap); err != nil {
+		log.Printf("Warning: could not decode usage metadata: %v", err)
 		return nil
 	}
 
@@ -116,6 +112,8 @@ func toInt64(v any) (int64, bool) {
 		return n, true
 	case int32:
 		return int64(n), true
+	case json.Number:
+		return toInt64(n.String())
 	case string:
 		if i, err := strconv.ParseInt(n, 10, 64); err == nil {
 			return i, true

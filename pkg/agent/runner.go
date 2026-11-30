@@ -3,6 +3,7 @@ package agent
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -62,6 +63,32 @@ type ToolCallSummary struct {
 	RawOutput any    `json:"rawOutput,omitempty"`
 }
 
+func (tc *ToolCallSummary) applyUpdate(update *acp.SessionToolCallUpdate) {
+	if title, set := update.Title.Value(); set {
+		tc.Title = title
+	}
+	if kind, set := update.Kind.Value(); set {
+		tc.Kind = string(kind)
+	}
+	if status, set := update.Status.Value(); set {
+		tc.Status = string(status)
+	}
+	if rawInput, set := update.RawInput.Value(); set {
+		tc.RawInput = decodeToolPayload(rawInput)
+	}
+	if rawOutput, set := update.RawOutput.Value(); set {
+		tc.RawOutput = decodeToolPayload(rawOutput)
+	}
+}
+
+func decodeToolPayload(raw json.RawMessage) any {
+	var payload any
+	if len(raw) != 0 && json.Unmarshal(raw, &payload) != nil {
+		return nil
+	}
+	return payload
+}
+
 // OutputStep represents a single logical step in the agent's output.
 type OutputStep struct {
 	Type     string           `json:"type"`              // "thinking", "message", "tool_call"
@@ -86,8 +113,8 @@ func ExtractToolCalls(updates []acp.SessionUpdate) []ToolCallSummary {
 					Title:     update.ToolCall.Title,
 					Kind:      string(update.ToolCall.Kind),
 					Status:    string(update.ToolCall.Status),
-					RawInput:  update.ToolCall.RawInput,
-					RawOutput: update.ToolCall.RawOutput,
+					RawInput:  decodeToolPayload(update.ToolCall.RawInput),
+					RawOutput: decodeToolPayload(update.ToolCall.RawOutput),
 				}
 			}
 		}
@@ -103,22 +130,7 @@ func ExtractToolCalls(updates []acp.SessionUpdate) []ToolCallSummary {
 				toolCallMap[id] = tc
 			}
 
-			// Merge update fields (only if non-nil/non-empty)
-			if update.ToolCallUpdate.Title != nil {
-				tc.Title = *update.ToolCallUpdate.Title
-			}
-			if update.ToolCallUpdate.Kind != nil {
-				tc.Kind = string(*update.ToolCallUpdate.Kind)
-			}
-			if update.ToolCallUpdate.Status != nil {
-				tc.Status = string(*update.ToolCallUpdate.Status)
-			}
-			if update.ToolCallUpdate.RawInput != nil {
-				tc.RawInput = update.ToolCallUpdate.RawInput
-			}
-			if update.ToolCallUpdate.RawOutput != nil {
-				tc.RawOutput = update.ToolCallUpdate.RawOutput
-			}
+			tc.applyUpdate(update.ToolCallUpdate)
 		}
 	}
 
@@ -213,8 +225,8 @@ func ExtractOutputSteps(updates []acp.SessionUpdate) []OutputStep {
 					Title:     update.ToolCall.Title,
 					Kind:      string(update.ToolCall.Kind),
 					Status:    string(update.ToolCall.Status),
-					RawInput:  update.ToolCall.RawInput,
-					RawOutput: update.ToolCall.RawOutput,
+					RawInput:  decodeToolPayload(update.ToolCall.RawInput),
+					RawOutput: decodeToolPayload(update.ToolCall.RawOutput),
 				}
 				toolCallMap[id] = tc
 				steps = append(steps, OutputStep{
@@ -233,10 +245,10 @@ func ExtractOutputSteps(updates []acp.SessionUpdate) []OutputStep {
 					tc.Status = string(update.ToolCall.Status)
 				}
 				if update.ToolCall.RawInput != nil {
-					tc.RawInput = update.ToolCall.RawInput
+					tc.RawInput = decodeToolPayload(update.ToolCall.RawInput)
 				}
 				if update.ToolCall.RawOutput != nil {
-					tc.RawOutput = update.ToolCall.RawOutput
+					tc.RawOutput = decodeToolPayload(update.ToolCall.RawOutput)
 				}
 			}
 		}
@@ -254,21 +266,7 @@ func ExtractOutputSteps(updates []acp.SessionUpdate) []OutputStep {
 					ToolCall: tc,
 				})
 			}
-			if update.ToolCallUpdate.Title != nil {
-				tc.Title = *update.ToolCallUpdate.Title
-			}
-			if update.ToolCallUpdate.Kind != nil {
-				tc.Kind = string(*update.ToolCallUpdate.Kind)
-			}
-			if update.ToolCallUpdate.Status != nil {
-				tc.Status = string(*update.ToolCallUpdate.Status)
-			}
-			if update.ToolCallUpdate.RawInput != nil {
-				tc.RawInput = update.ToolCallUpdate.RawInput
-			}
-			if update.ToolCallUpdate.RawOutput != nil {
-				tc.RawOutput = update.ToolCallUpdate.RawOutput
-			}
+			tc.applyUpdate(update.ToolCallUpdate)
 		}
 	}
 
@@ -343,8 +341,10 @@ func ExtractTurns(updates []acp.SessionUpdate) []tokens.TurnTokens {
 			tb.started = true
 			tb.numToolCalls++
 		}
-		if u.ToolCallUpdate != nil && u.ToolCallUpdate.RawOutput != nil {
-			tb.seenResults = true
+		if u.ToolCallUpdate != nil {
+			if _, set := u.ToolCallUpdate.RawOutput.Value(); set {
+				tb.seenResults = true
+			}
 		}
 	}
 

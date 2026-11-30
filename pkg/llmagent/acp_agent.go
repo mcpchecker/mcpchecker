@@ -165,6 +165,10 @@ func (a *acpAgent) CloseSession(_ context.Context, params acp.CloseSessionReques
 	return acp.CloseSessionResponse{}, nil
 }
 
+func (a *acpAgent) DeleteSession(_ context.Context, _ acp.DeleteSessionRequest) (acp.DeleteSessionResponse, error) {
+	return acp.DeleteSessionResponse{}, acp.NewMethodNotFound(acp.AgentMethodSessionDelete)
+}
+
 func (a *acpAgent) Cancel(_ context.Context, params acp.CancelNotification) error {
 	a.mu.Lock()
 	s, ok := a.sessions[params.SessionId]
@@ -294,11 +298,14 @@ func (a *acpAgent) Prompt(ctx context.Context, params acp.PromptRequest) (acp.Pr
 
 	// Usage is passed via Meta until the ACP SDK adds first-class support for the
 	// session usage RFD: https://agentclientprotocol.com/rfds/session-usage
+	meta, err := acp.NewMeta(map[string]any{"usage": result.TotalUsage})
+	if err != nil {
+		return acp.PromptResponse{}, fmt.Errorf("encode ACP usage metadata: %w", err)
+	}
+
 	return acp.PromptResponse{
 		StopReason: acp.StopReasonEndTurn,
-		Meta: map[string]any{
-			"usage": result.TotalUsage,
-		},
+		Meta:       meta,
 	}, nil
 }
 
@@ -306,22 +313,26 @@ func (a *acpAgent) toolInterceptorForSession(sessionId acp.SessionId) toolInterc
 	return func(ctx context.Context, call fantasy.ToolCall) (bool, error) {
 		toolId := acp.ToolCallId(call.ID)
 
-		var rawInput any
-		if call.Input != "" {
-			if err := json.Unmarshal([]byte(call.Input), &rawInput); err != nil {
-				rawInput = call.Input
+		var rawInput json.RawMessage
+		var permissionInput acp.Patch[json.RawMessage]
+		if call.Input != "" && strings.TrimSpace(call.Input) != "null" {
+			rawInput = json.RawMessage(call.Input)
+			if !json.Valid(rawInput) {
+				encoded, err := json.Marshal(call.Input)
+				if err != nil {
+					return false, fmt.Errorf("encode ACP tool input: %w", err)
+				}
+				rawInput = encoded
 			}
+			permissionInput = acp.PatchSet(rawInput)
 		}
 
 		// notify ACP client of tool call start
+		update := acp.StartToolCall(toolId, call.Name, acp.WithStartStatus(acp.ToolCallStatusPending))
+		update.ToolCall.RawInput = rawInput
 		if err := a.conn.SessionUpdate(ctx, acp.SessionNotification{
 			SessionId: sessionId,
-			Update: acp.StartToolCall(
-				toolId,
-				call.Name,
-				acp.WithStartStatus(acp.ToolCallStatusPending),
-				acp.WithStartRawInput(rawInput),
-			),
+			Update:    update,
 		}); err != nil {
 			return false, err
 		}
@@ -330,7 +341,7 @@ func (a *acpAgent) toolInterceptorForSession(sessionId acp.SessionId) toolInterc
 			SessionId: sessionId,
 			ToolCall: acp.ToolCallUpdate{
 				ToolCallId: toolId,
-				RawInput:   rawInput,
+				RawInput:   permissionInput,
 			},
 			Options: []acp.PermissionOption{
 				{Kind: acp.PermissionOptionKindAllowOnce, Name: "Allow", OptionId: "allow"},

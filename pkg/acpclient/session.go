@@ -45,25 +45,17 @@ func (s *session) recordPermissionToolCall(call acp.ToolCallUpdate) {
 }
 
 func (s *session) isAllowedToolCall(ctx context.Context, call acp.ToolCallUpdate) (bool, error) {
-	var title string
-	if call.Title != nil {
-		title = *call.Title
-	} else {
+	title, hasTitle := call.Title.Value()
+	if !hasTitle {
 		s.mu.Lock()
-		// look up the original update with the tool call id
-		curr, ok := s.toolCallStatuses[call.ToolCallId]
-		if !ok {
-			s.mu.Unlock()
-			return false, nil
+		current := s.toolCallStatuses[call.ToolCallId]
+		if current != nil {
+			title, hasTitle = current.Title.Value()
 		}
-
-		if curr.Title == nil {
-			s.mu.Unlock()
-			return false, nil
-		}
-
-		title = *curr.Title
 		s.mu.Unlock()
+		if !hasTitle {
+			return false, nil
+		}
 	}
 
 	for _, srv := range s.mcpServers.GetMcpServers() {
@@ -91,18 +83,27 @@ func (s *session) update(update acp.SessionUpdate) {
 	s.updates = append(s.updates, update)
 
 	// handle tool call updates
-	if update.ToolCall != nil {
-		s.toolCallStatusUpdateLocked(&acp.SessionToolCallUpdate{
-			Content:       update.ToolCall.Content,
-			Kind:          &update.ToolCall.Kind,
-			Locations:     update.ToolCall.Locations,
-			RawInput:      update.ToolCall.RawInput,
-			RawOutput:     update.ToolCall.RawOutput,
-			SessionUpdate: update.ToolCall.SessionUpdate,
-			Status:        &update.ToolCall.Status,
-			Title:         &update.ToolCall.Title,
-			ToolCallId:    update.ToolCall.ToolCallId,
-		})
+	if start := update.ToolCall; start != nil {
+		call := &acp.SessionToolCallUpdate{
+			Kind:          acp.PatchSet(start.Kind),
+			SessionUpdate: start.SessionUpdate,
+			Status:        acp.PatchSet(start.Status),
+			Title:         acp.PatchSet(start.Title),
+			ToolCallId:    start.ToolCallId,
+		}
+		if start.Content != nil {
+			call.Content = acp.PatchSet(start.Content)
+		}
+		if start.Locations != nil {
+			call.Locations = acp.PatchSet(start.Locations)
+		}
+		if start.RawInput != nil {
+			call.RawInput = acp.PatchSet(start.RawInput)
+		}
+		if start.RawOutput != nil {
+			call.RawOutput = acp.PatchSet(start.RawOutput)
+		}
+		s.toolCallStatusUpdateLocked(call)
 	}
 	if update.ToolCallUpdate != nil {
 		s.toolCallStatusUpdateLocked(update.ToolCallUpdate)
@@ -113,35 +114,37 @@ func (s *session) update(update acp.SessionUpdate) {
 func (s *session) toolCallStatusUpdateLocked(update *acp.SessionToolCallUpdate) {
 	call, ok := s.toolCallStatuses[update.ToolCallId]
 	if !ok {
-		s.toolCallStatuses[update.ToolCallId] = update
+		initial := *update
+		s.toolCallStatuses[update.ToolCallId] = &initial
 		return
 	}
 
-	if update.Content != nil {
+	// ACP tool-call updates treat null and omitted fields as unchanged.
+	if _, set := update.Content.Value(); set {
 		call.Content = update.Content
 	}
 
-	if update.Kind != nil {
+	if _, set := update.Kind.Value(); set {
 		call.Kind = update.Kind
 	}
 
-	if update.Locations != nil {
+	if _, set := update.Locations.Value(); set {
 		call.Locations = update.Locations
 	}
 
-	if update.RawInput != nil {
+	if _, set := update.RawInput.Value(); set {
 		call.RawInput = update.RawInput
 	}
 
-	if update.RawOutput != nil {
+	if _, set := update.RawOutput.Value(); set {
 		call.RawOutput = update.RawOutput
 	}
 
-	if update.Status != nil {
+	if _, set := update.Status.Value(); set {
 		call.Status = update.Status
 	}
 
-	if update.Title != nil {
+	if _, set := update.Title.Value(); set {
 		call.Title = update.Title
 	}
 }

@@ -2,6 +2,9 @@ package acpclient
 
 import (
 	"context"
+	"math"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/coder/acp-go-sdk"
@@ -11,13 +14,34 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestClient_ReadTextFileLargeLineAndLimit(t *testing.T) {
+	cwd := t.TempDir()
+	path := filepath.Join(cwd, "lines.txt")
+	require.NoError(t, os.WriteFile(path, []byte("first\nsecond\nthird"), 0600))
+	c := &client{sessions: map[acp.SessionId]*session{"session-1": NewSession(nil, cwd)}}
+	params := acp.ReadTextFileRequest{
+		SessionId: "session-1",
+		Path:      path,
+		Line:      ptr(int64(2)),
+		Limit:     ptr(int64(math.MaxInt64)),
+	}
+	response, err := c.ReadTextFile(t.Context(), params)
+	require.NoError(t, err)
+	assert.Equal(t, "second\nthird", response.Content)
+
+	params.Line = ptr(int64(math.MaxInt64))
+	response, err = c.ReadTextFile(t.Context(), params)
+	require.NoError(t, err)
+	assert.Empty(t, response.Content)
+}
+
 func TestClient_RequestPermission(t *testing.T) {
 	tt := map[string]struct {
-		sessions     map[acp.SessionId]*session
-		params       acp.RequestPermissionRequest
-		expectErr    bool
-		errContains  string
-		expectedOpt  string
+		sessions    map[acp.SessionId]*session
+		params      acp.RequestPermissionRequest
+		expectErr   bool
+		errContains string
+		expectedOpt string
 	}{
 		"allowed tool call selects allow always option": {
 			sessions: map[acp.SessionId]*session{
@@ -27,7 +51,7 @@ func TestClient_RequestPermission(t *testing.T) {
 				SessionId: "session-1",
 				ToolCall: acp.ToolCallUpdate{
 					ToolCallId: "call-1",
-					Title:      ptr("Read File"),
+					Title:      acp.PatchSet("Read File"),
 				},
 				Options: []acp.PermissionOption{
 					{OptionId: "opt-once", Kind: acp.PermissionOptionKindAllowOnce},
@@ -44,7 +68,7 @@ func TestClient_RequestPermission(t *testing.T) {
 				SessionId: "session-1",
 				ToolCall: acp.ToolCallUpdate{
 					ToolCallId: "call-1",
-					Title:      ptr("Read File"),
+					Title:      acp.PatchSet("Read File"),
 				},
 				Options: []acp.PermissionOption{
 					{OptionId: "opt-once", Kind: acp.PermissionOptionKindAllowOnce},
@@ -61,7 +85,7 @@ func TestClient_RequestPermission(t *testing.T) {
 				SessionId: "session-1",
 				ToolCall: acp.ToolCallUpdate{
 					ToolCallId: "call-1",
-					Title:      ptr("Delete File"),
+					Title:      acp.PatchSet("Delete File"),
 				},
 				Options: []acp.PermissionOption{
 					{OptionId: "opt-allow", Kind: acp.PermissionOptionKindAllowOnce},
@@ -77,7 +101,7 @@ func TestClient_RequestPermission(t *testing.T) {
 				SessionId: "nonexistent",
 				ToolCall: acp.ToolCallUpdate{
 					ToolCallId: "call-1",
-					Title:      ptr("Read File"),
+					Title:      acp.PatchSet("Read File"),
 				},
 				Options: []acp.PermissionOption{
 					{OptionId: "opt-1", Kind: acp.PermissionOptionKindAllowOnce},
@@ -94,7 +118,7 @@ func TestClient_RequestPermission(t *testing.T) {
 				SessionId: "session-1",
 				ToolCall: acp.ToolCallUpdate{
 					ToolCallId: "call-1",
-					Title:      ptr("Read File"),
+					Title:      acp.PatchSet("Read File"),
 				},
 				Options: []acp.PermissionOption{},
 			},
