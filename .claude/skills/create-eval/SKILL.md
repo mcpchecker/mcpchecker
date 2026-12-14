@@ -59,13 +59,13 @@ metadata:
   difficulty: easy
 spec:
   prompt:
-    inline: Find the handbook in the catalog and report its exact title.
+    inline: Find the handbook in the catalog and reply with only its exact title.
   verify:
     - script:
         env:
           AGENT_OUTPUT: "{agent.output}"
         inline: |
-          printf '%s\n' "$AGENT_OUTPUT" | grep -Fq 'Example Handbook'
+          [ "$AGENT_OUTPUT" = 'Example Handbook' ]
   assertions:
     requirePresent: true
     toolsUsed:

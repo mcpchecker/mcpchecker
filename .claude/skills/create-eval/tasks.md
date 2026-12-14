@@ -21,6 +21,7 @@ spec:
 ```
 
 Paths in script and prompt references are relative to the task file.
+Script files run directly and need a shebang such as `#!/bin/sh`.
 Use setup and cleanup when the evaluation needs fixtures. Verify the
 outcome with a deterministic check when possible. Add tool-use assertions
 under `spec.assertions` when the task must exercise a particular tool.

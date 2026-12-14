@@ -147,7 +147,10 @@ Runs a script file or inline script content.
     continueOnError: bool   # Optional. Default: false. If true, step failure does not stop execution.
 ```
 
-Scripts with a shebang (`#!/usr/bin/env python3`) are executed directly. Scripts without a shebang are executed using the shell specified by `$SHELL` or `/usr/bin/bash`.
+A `file` step runs the script file directly. Start the file with a shebang
+such as `#!/bin/sh` or `#!/usr/bin/env python3` to select the interpreter.
+An `inline` step with a shebang also runs directly. Without one, inline
+content runs through the shell selected by `$SHELL` or the bash fallback.
 
 **Example with file:**
 
