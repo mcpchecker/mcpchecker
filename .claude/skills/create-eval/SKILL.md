@@ -65,7 +65,10 @@ spec:
         env:
           AGENT_OUTPUT: "{agent.output}"
         inline: |
-          [ "$AGENT_OUTPUT" = 'Example Handbook' ]
+          #!/bin/sh
+          # Command substitution removes trailing newlines.
+          answer=$(printf '%s' "$AGENT_OUTPUT")
+          [ "$answer" = 'Example Handbook' ]
   assertions:
     requirePresent: true
     toolsUsed:
