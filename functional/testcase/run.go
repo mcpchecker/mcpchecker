@@ -151,7 +151,11 @@ func (r *Runner) generateConfigs() error {
 	}
 
 	// Generate MCP config JSON
-	r.mcpConfigFile, err = r.generator.GenerateMCPConfigJSON(r.mcpURLs)
+	allowedTools := make(map[string][]string, len(r.tc.mcpServers))
+	for name, server := range r.tc.mcpServers {
+		allowedTools[name] = server.allowedTools
+	}
+	r.mcpConfigFile, err = r.generator.GenerateMCPConfigJSON(r.mcpURLs, allowedTools)
 	if err != nil {
 		return err
 	}
@@ -257,6 +261,7 @@ func (r *Runner) generateAgentSpecFile() (string, error) {
 
 func (r *Runner) runMcpChecker(ctx context.Context) *RunContext {
 	runCtx := &RunContext{
+		OutputFile:  r.outputFile,
 		MCPServers:  r.mcpServers,
 		JudgeServer: r.judgeServer,
 	}

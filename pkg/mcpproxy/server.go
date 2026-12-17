@@ -79,9 +79,13 @@ func NewProxyServerForClient(ctx context.Context, name string, client *mcpclient
 }
 
 func createProxyServer(ctx context.Context, name string, cs *mcp.ClientSession, r Recorder) (*mcp.Server, error) {
-	serverCaps := cs.InitializeResult().Capabilities
+	initResult := cs.InitializeResult()
+	if initResult == nil || initResult.Capabilities == nil {
+		return nil, fmt.Errorf("server did not provide capabilities")
+	}
+	serverCaps := initResult.Capabilities
 	opts := &mcp.ServerOptions{
-		Instructions: cs.InitializeResult().Instructions,
+		Instructions: initResult.Instructions,
 		Capabilities: &mcp.ServerCapabilities{
 			Prompts:   serverCaps.Prompts,
 			Resources: serverCaps.Resources,
@@ -93,7 +97,7 @@ func createProxyServer(ctx context.Context, name string, cs *mcp.ClientSession, 
 		opts.Capabilities.Extensions = map[string]any{"io.modelcontextprotocol/ui": ui}
 	}
 	s := mcp.NewServer(
-		cs.InitializeResult().ServerInfo,
+		initResult.ServerInfo,
 		opts,
 	)
 

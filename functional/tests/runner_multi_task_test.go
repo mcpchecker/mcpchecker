@@ -3,10 +3,43 @@
 package tests
 
 import (
+	"context"
+	"encoding/json"
+	"os"
 	"testing"
 
 	"github.com/mcpchecker/mcpchecker/functional/testcase"
+	"github.com/mcpchecker/mcpchecker/pkg/eval"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
 )
+
+type toolCoverageAssertion struct{}
+
+func (toolCoverageAssertion) Assert(t *testing.T, ctx *testcase.RunContext) {
+	t.Helper()
+	data, err := os.ReadFile(ctx.OutputFile)
+	require.NoError(t, err)
+	var output eval.EvalOutput
+	require.NoError(t, json.Unmarshal(data, &output))
+	require.Len(t, output.Results, 3)
+	require.Equal(t, []eval.ServerToolCoverage{{ServerName: "kubernetes", DiscoveryOK: true, Tools: []eval.ToolCoverage{
+		{Name: "kubectl_apply", Called: true, SuccessCount: 1, FailureCount: 1},
+		{Name: "kubectl_get", Called: true, SuccessCount: 2},
+		{Name: "unused"},
+	}}}, output.ToolCoverage)
+	failedCalls := 0
+	for _, result := range output.Results {
+		require.NotNil(t, result.CallHistory)
+		for _, call := range result.CallHistory.ToolCalls {
+			if call.ToolName == "kubectl_apply" && call.Result != nil && call.Result.IsError {
+				require.False(t, call.Success)
+				failedCalls++
+			}
+		}
+	}
+	require.Equal(t, 1, failedCalls)
+}
 
 // TestMultipleTasksAllPass verifies that multiple tasks can be run
 // and all pass correctly. This is the baseline test for multi-task execution.
@@ -196,16 +229,27 @@ func TestDifficultyCategories(t *testing.T) {
 func TestToolCallsAcrossTasks(t *testing.T) {
 	testcase.New(t, "tool-calls-across-tasks").
 		WithMCPServer("kubernetes", func(s *testcase.MCPServerBuilder) {
-			s.Tool("kubectl_get", func(tool *testcase.ToolDef) {
+			s.AllowTools("kubectl_get", "kubectl_apply", "unused").Tool("kubectl_get", func(tool *testcase.ToolDef) {
 				tool.WithDescription("Get resources").
 					WithStringParam("resource", "Resource type", true).
 					ReturnsText("NAME    READY   STATUS")
 			}).
-			Tool("kubectl_apply", func(tool *testcase.ToolDef) {
-				tool.WithDescription("Apply manifest").
-					WithStringParam("manifest", "YAML manifest", true).
-					ReturnsText("resource created")
-			})
+				Tool("kubectl_apply", func(tool *testcase.ToolDef) {
+					tool.WithDescription("Apply manifest").
+						WithStringParam("manifest", "YAML manifest", true).
+						WithHandler(func(_ context.Context, args map[string]any) (*mcp.CallToolResult, error) {
+							if args["manifest"] == "kind: Pod" {
+								return testcase.ErrorResult("pod creation failed"), nil
+							}
+							return testcase.TextResult("resource created"), nil
+						})
+				}).
+				Tool("unused", func(tool *testcase.ToolDef) {
+					tool.ReturnsText("unused")
+				}).
+				Tool("excluded", func(tool *testcase.ToolDef) {
+					tool.ReturnsText("excluded")
+				})
 		}).
 		WithAgent(func(a *testcase.AgentBuilder) {
 			// Task 1 uses kubectl_get
@@ -251,6 +295,7 @@ func TestToolCallsAcrossTasks(t *testing.T) {
 		ExpectToolCalledTimes("kubernetes", "kubectl_get", 2).
 		// kubectl_apply should be called twice (task 2 and task 3)
 		ExpectToolCalledTimes("kubernetes", "kubectl_apply", 2).
+		Expect(toolCoverageAssertion{}).
 		Run()
 }
 

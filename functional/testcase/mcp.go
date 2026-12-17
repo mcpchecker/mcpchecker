@@ -6,8 +6,9 @@ import (
 
 // MCPServerBuilder builds a mock MCP server configuration
 type MCPServerBuilder struct {
-	name  string
-	tools []*mcp.ToolDef
+	name         string
+	tools        []*mcp.ToolDef
+	allowedTools []string
 }
 
 // NewMCPServerBuilder creates a new MCP server builder
@@ -16,6 +17,12 @@ func NewMCPServerBuilder(name string) *MCPServerBuilder {
 		name:  name,
 		tools: make([]*mcp.ToolDef, 0),
 	}
+}
+
+// AllowTools sets the tool allowlist in the generated MCP configuration.
+func (b *MCPServerBuilder) AllowTools(names ...string) *MCPServerBuilder {
+	b.allowedTools = names
+	return b
 }
 
 // Tool adds a tool to the MCP server using a fluent configuration callback.
