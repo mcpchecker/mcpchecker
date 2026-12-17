@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -287,10 +285,8 @@ func (r *evalRunner) RunWithProgress(ctx context.Context, taskPattern string, ca
 	}
 
 	// Build summary from resolved configuration
-	summary, err := r.buildSummary(ctx, agentSpec, mcpConfig, judge, taskConfigs)
-	if err != nil {
-		return nil, err
-	}
+	servers, discoveryErrors := discoverServerTools(ctx, mcpConfig, summaryToolDiscoveryTimeout)
+	summary := r.buildSummary(agentSpec, servers, judge, taskConfigs)
 
 	r.progressCallback(ProgressEvent{
 		Type:    EventEvalStart,
@@ -320,19 +316,20 @@ func (r *evalRunner) RunWithProgress(ctx context.Context, taskPattern string, ca
 	})
 
 	return &EvalOutput{
-		Summary: summary,
-		Results: results,
+		Summary:      summary,
+		Results:      results,
+		ToolCoverage: aggregateToolCoverage(summary.MCPServers, discoveryErrors, results),
 	}, nil
 }
 
 func (r *evalRunner) buildSummary(
-	ctx context.Context,
 	agentSpec *agent.AgentSpec,
-	mcpConfig *mcpclient.MCPConfig,
+	servers []MCPServerSummary,
 	judge llmjudge.LLMJudge,
 	taskConfigs []taskConfig,
-) (*EvalSummary, error) {
+) *EvalSummary {
 	summary := &EvalSummary{
+		MCPServers:      servers,
 		ParallelWorkers: r.parallelWorkers,
 		Runs:            r.runs,
 	}
@@ -376,49 +373,6 @@ func (r *evalRunner) buildSummary(
 			}
 		}
 		summary.Judge = judgeSummary
-	}
-
-	// MCP servers (sorted by name for deterministic output)
-	if mcpConfig != nil {
-		mcpManager, _ := mcpclient.ManagerFromContext(ctx)
-
-		servers := mcpConfig.GetEnabledServers()
-		names := make([]string, 0, len(servers))
-		for name := range servers {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-
-		for _, name := range names {
-			server := servers[name]
-			serverType := "stdio"
-			if server.IsHttp() {
-				serverType = "http"
-			}
-			serverSummary := MCPServerSummary{
-				Name:    name,
-				Type:    serverType,
-				URL:     sanitizeURL(server.URL),
-				Command: server.Command,
-			}
-			if mcpManager != nil {
-				if c, ok := mcpManager.Get(name); ok {
-					tools, err := c.GetAllowedTools(ctx)
-					if err != nil {
-						fmt.Fprintf(os.Stderr, "Warning: failed to discover allowed tools for MCP server %q while building summary: %v\n", name, err)
-					} else {
-						for _, tool := range tools {
-							serverSummary.Tools = append(serverSummary.Tools, ToolSummary{
-								Name:        tool.Name,
-								Description: tool.Description,
-								InputSchema: tool.InputSchema,
-							})
-						}
-					}
-				}
-			}
-			summary.MCPServers = append(summary.MCPServers, serverSummary)
-		}
 	}
 
 	// Skills
@@ -470,7 +424,7 @@ func (r *evalRunner) buildSummary(
 		summary.Timeout = timeout
 	}
 
-	return summary, nil
+	return summary
 }
 
 func (r *evalRunner) collectTaskConfigs(rx *regexp.Regexp) ([]taskConfig, error) {
@@ -959,14 +913,22 @@ func (r *evalRunner) setupTaskResources(
 	tc taskConfig,
 	result *EvalResult,
 ) (task.TaskRunner, mcpproxy.ServerManager, func(context.Context), error) {
+	// Prepare all shared sessions before task parsing or proxy setup can use them.
+	mcpManager, hasMCP := mcpclient.ManagerFromContext(ctx)
+	if hasMCP {
+		for name, client := range mcpManager.GetAll() {
+			if err := client.PrepareForTask(ctx); err != nil {
+				return nil, nil, nil, fmt.Errorf("reconnecting to MCP server %q after tool discovery: %w", name, err)
+			}
+		}
+	}
 	taskRunner, err := task.NewTaskRunner(ctx, tc.spec)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("failed to create task runner for task '%s': %w", tc.spec.Metadata.Name, err)
 	}
 
 	var manager mcpproxy.ServerManager
-	mcpManager, ok := mcpclient.ManagerFromContext(ctx)
-	if ok {
+	if hasMCP {
 		manager, err = mcpproxy.NewServerManager(ctx, mcpManager)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("failed to create mcp proxy server manager: %w", err)

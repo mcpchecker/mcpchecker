@@ -150,15 +150,17 @@ func (g *Generator) GenerateEvalYAML(evalSpec *eval.EvalSpec) (string, error) {
 
 // GenerateMCPConfigJSON writes an MCP server configuration to a JSON file.
 // This generates the config format expected by the agent (mcpServers map).
-func (g *Generator) GenerateMCPConfigJSON(servers map[string]string) (string, error) {
+func (g *Generator) GenerateMCPConfigJSON(servers map[string]string, allowedTools map[string][]string) (string, error) {
 	config := map[string]any{
 		"mcpServers": make(map[string]any),
 	}
 
 	for name, url := range servers {
-		config["mcpServers"].(map[string]any)[name] = map[string]any{
-			"url": url,
+		server := map[string]any{"url": url}
+		if len(allowedTools[name]) > 0 {
+			server["alwaysAllow"] = allowedTools[name]
 		}
+		config["mcpServers"].(map[string]any)[name] = server
 	}
 
 	return g.writeJSON("mcp-config.json", config)

@@ -173,7 +173,7 @@ func (r *recorder) RecordToolCall(req *mcp.CallToolRequest, res *mcp.CallToolRes
 		CallRecord: CallRecord{
 			ServerName: r.serverName,
 			Timestamp:  start,
-			Success:    err == nil,
+			Success:    err == nil && (res == nil || !res.IsError),
 			Error:      errorToString(err),
 		},
 		ToolName: req.Params.Name,
